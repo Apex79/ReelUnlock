@@ -17,9 +17,8 @@ class InstagramMessages : NotificationListenerService() {
             val sender = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.removePrefix("@") ?: return@launch
             if (!Regex("[A-Za-z0-9._]{1,30}").matches(sender)) return@launch
             val dao = Library.get(this@InstagramMessages).requests()
-            val match = dao.pending(sender).singleOrNull() ?: return@launch
             val preview = extras.getCharSequence(Notification.EXTRA_TEXT)?.take(320)?.toString().orEmpty()
-            if (preview.isNotBlank()) dao.suggest(match.id, preview)
+            if (preview.isNotBlank()) dao.suggestForSender(sender, preview)
         }
     }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }

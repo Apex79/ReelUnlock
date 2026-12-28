@@ -25,11 +25,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal fun Intent.sharedInstagramText(): String =
+    if (action == Intent.ACTION_SEND && type == "text/plain")
+        getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(16000)?.toString().orEmpty() else ""
+
 class ReelActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val shared = if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain")
-            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(16000)?.toString().orEmpty() else ""
+        val shared = intent.sharedInstagramText()
         lifecycleScope.launch {
             val row = Repository(Library.get(this@ReelActivity)).capture(shared)
             settings.edit {

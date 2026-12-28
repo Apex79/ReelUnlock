@@ -46,6 +46,8 @@ internal fun Context.copyText(label: String, text: String) {
 @Composable private fun RowCard(row: Request, select: () -> Unit) {
     ElevatedCard(onClick = select, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (row.needsAttention()) Text("Needs review", color = MaterialTheme.colorScheme.primary)
+            if (row.keyword.isNotBlank()) Text("Keyword · " + row.keyword, maxLines = 1)
             Text(row.title.ifBlank { row.reel.substringAfter("instagram.com/").trimEnd('/') },
                 style = MaterialTheme.typography.titleMedium)
             Text(listOf(row.creator.takeIf(String::isNotBlank)?.let { "@$it" },
@@ -65,13 +67,21 @@ internal fun Context.copyText(label: String, text: String) {
     val colors = if (dark) darkColorScheme(primary = Color(0xFFC9BAFF)) else lightColorScheme(primary = Color(0xFF573CAE))
     MaterialTheme(colorScheme = colors) {
         if (prefs == null) { LinearProgressIndicator(); return@MaterialTheme }
-        val start = remember { if (initialRequest > 0) "request/$initialRequest" else if (prefs?.get(setupKey) == true) "Home" else "Setup" }
-        // A concrete entry route can also be opened by the browser menu.
-        val first = if (start.startsWith("request/")) "Home" else start
-        LaunchedEffect(Unit) { if (initialRequest > 0) nav.navigate("request/$initialRequest") }
+        // The tab helper has no Home destination beneath it.
+        if (initialRequest > 0) {
+            Scaffold(modifier = Modifier.imePadding()) { padding ->
+                Box(Modifier.padding(padding)) {
+                    val row = rows.find { it.id == initialRequest }
+                    if (row != null) RequestEditor(row, model, rows) { activity.finish() }
+                    else TextButton({ activity.finish() }) { Text("Return to browser") }
+                }
+            }
+            return@MaterialTheme
+        }
+        val first = remember { if (prefs?.get(setupKey) == true) "Home" else "Setup" }
         val entry by nav.currentBackStackEntryAsState()
         val current = entry?.destination?.route
-        Scaffold(bottomBar = {
+        Scaffold(modifier = Modifier.imePadding(), bottomBar = {
             if (current in listOf("Home","Library","Settings")) NavigationBar {
                 listOf("Home" to "⌂","Library" to "▤","Settings" to "⚙").forEach { (name, icon) ->
                     NavigationBarItem(current == name, {
@@ -102,8 +112,9 @@ internal fun Context.copyText(label: String, text: String) {
                     Page("ReelUnlock") {
                         val pending = rows.filter { it.stage !in listOf(Stage.RESOURCE_SAVED, Stage.ARCHIVED) }
                         Text("${rows.size} requests   ·   ${pending.size} pending   ·   ${rows.count { it.stage == Stage.RESOURCE_SAVED }} saved")
-                        Text("${rows.count { it.stage in listOf(Stage.ACTION_REQUIRED, Stage.FAILED) || it.preview.isNotEmpty() }} need attention")
+                        Text("${rows.count { it.needsAttention() }} need attention")
                         Text(activity.browserInfo().description, style = MaterialTheme.typography.labelMedium)
+                        TextButton({ activity.openTab(InstagramUrl.login) }) { Text("Check account in browser · session private") }
                         Field("Paste a Reel or post link", link) { link = it; error = "" }
                         Button({ scope.launch {
                             val row = model.repo.capture(link)
@@ -112,7 +123,7 @@ internal fun Context.copyText(label: String, text: String) {
                             else { link = ""; nav.navigate("request/${row.id}") }
                         } }) { Text("Add request") }
                         if (error.isNotEmpty()) Text(error)
-                        listOf("Recently added" to rows.take(3), "Pending" to pending.take(3),
+                        listOf("Needs attention" to rows.filter { it.needsAttention() }.take(3), "Recently added" to rows.take(3), "Pending" to pending.take(3),
                             "Recently collected" to rows.filter { it.stage == Stage.RESOURCE_SAVED }.sortedByDescending { it.completed }.take(3))
                             .forEach { (label, items) ->
                                 Text(label, style = MaterialTheme.typography.titleMedium)
@@ -155,7 +166,7 @@ internal fun Context.copyText(label: String, text: String) {
                     {nav.navigate("Setup")}, {nav.navigate("Diagnostics")}) }
                 composable("Diagnostics") {
                     Page("Diagnostics") {
-                        val info = "ReelUnlock 0.2.0-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nNotification access: ${activity.hasListener()}\nLast share: ${prefs?.get(shareKey) ?: "No record"}\nLast URL validation: ${prefs?.get(validationKey) ?: "No record"}"
+                        val info = "ReelUnlock 0.2.1-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nProvider: ${activity.browserInfo().provider ?: "none"}\nNotification access: ${activity.hasListener()}\nLast share: ${prefs?.get(shareKey) ?: "No record"}\nLast URL validation: ${prefs?.get(validationKey) ?: "No record"}"
                         Text(info)
                         Button({activity.copyText("Diagnostics", info)}) { Text("Copy diagnostics") }
                         TextButton({scope.launch { activity.settings.edit { it.remove(shareKey); it.remove(validationKey) } }}) { Text("Clear local diagnostics") }
@@ -215,7 +226,7 @@ internal fun Context.hasListener() = getSystemService(NotificationManager::class
             scope.launch { ctx.settings.edit { it[themeKey] = value } }
         }
         Text("Message suggestions", style = MaterialTheme.typography.titleMedium)
-        Text("With Android notification access, ReelUnlock checks native Instagram message alerts for one waiting request with a matching creator handle. Matching previews stay on this device for your review. Browser DMs may produce no alert.")
+        Text("Android grants access to notifications from all apps. With monitoring enabled, ReelUnlock checks native Instagram message alerts for one waiting request with a matching creator handle. Matching previews stay on this device for your review. Browser DMs may produce no alert.")
         Row { Checkbox(prefs[monitorKey] == true, { enabled -> scope.launch { ctx.settings.edit { it[monitorKey] = enabled } } }); Text("Monitor matching alerts") }
         TextButton({grant.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}) { Text("Android notification access · ${if (allowed) "granted" else "off"}") }
         TextButton({scope.launch { model.dao.clearMessages() }}) { Text("Erase message previews") }
@@ -223,7 +234,7 @@ internal fun Context.hasListener() = getSystemService(NotificationManager::class
         OutlinedButton({importBackup.launch(arrayOf("application/json", "text/plain"))}) { Text("Import missing requests") }
         TextButton({confirm = true}) { Text("Clear request history") }
         TextButton(diagnostics) { Text("Diagnostics and troubleshooting") }
-        Text("ReelUnlock 0.2.0-beta · Independent Instagram companion. Your library is local. Clearing it leaves browser cookies in your browser.")
+        Text("ReelUnlock 0.2.1-beta · Independent Instagram companion. Your library is local. Clearing it leaves browser cookies in your browser.")
     }
     if (confirm) AlertDialog(onDismissRequest = {confirm = false}, title = {Text("Delete all local requests?")},
         confirmButton = {TextButton({scope.launch {model.dao.clear()}; confirm = false}) {Text("Delete all")}},

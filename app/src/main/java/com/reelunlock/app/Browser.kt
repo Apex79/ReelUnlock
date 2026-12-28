@@ -51,6 +51,8 @@ fun Activity.openTab(url: String, requestId: Long = 0, done: () -> Unit = {}) {
             }
         } catch (_: android.content.ActivityNotFoundException) {
             Toast.makeText(this, "Install or enable a browser to open this link.", Toast.LENGTH_LONG).show()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Android blocked this browser. Check your default browser.", Toast.LENGTH_LONG).show()
         } finally { done() }
     }
     if (browser.partial) launch(true)

@@ -91,7 +91,9 @@ import java.util.Date
         if (row.preview.isNotBlank()) {
             Text("Possible DM · verify the sender and account", style = MaterialTheme.typography.titleMedium)
             Text(row.preview)
-            TextButton({ stage = Stage.DM_RECEIVED.name; save() }) { Text("Confirm DM received") }
+            if (row.stage == Stage.WAITING_FOR_DM)
+                TextButton({ stage = Stage.DM_RECEIVED.name; save() }) { Text("Confirm DM received") }
+            TextButton({ scope.launch { model.dao.dismiss(row.id, row.preview) } }) { Text("Erase this preview") }
             Helpers.messageLink(row.preview)?.let { TextButton({resource = it}) {Text("Use suggested resource link")} }
         }
         Field("Resource HTTPS URL", resource) {resource = it}
@@ -99,6 +101,7 @@ import java.util.Date
             TextButton({activity.openTab(resource)}) {Text("Open resource")}
             TextButton({activity.copyText("Resource", resource)}) {Text("Copy link")}
         }
+        if (!validConversation) Text("Without a thread link, open the inbox and find the creator manually.")
         Field("Exact Instagram conversation URL (optional)", conversation) {conversation = it}
         OutlinedButton({
             activity.openTab(if (validConversation) conversation else "https://www.instagram.com/direct/inbox/")

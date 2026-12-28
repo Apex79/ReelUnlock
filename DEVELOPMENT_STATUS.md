@@ -11,3 +11,7 @@ Browser-backed Instagram login, adjustable tab sizing, tab menu keyword helper, 
 ## Unsupported or deferred
 
 Browser providers control actual tab geometry and account state. Notification access cannot read DM history or determine the receiving account reliably. There is no comment injection, fabricated thread ID or automatic engagement. Requests remain usable offline. The previous embedded Instagram WebView is retired from the primary flow. Stable production signing and physical-device validation remain pending.
+
+## 0.2.1-beta regression coverage
+
+Android SEND action and MIME filtering, keyword detection outside shared links, ambiguous creator matches, preview replacement and confirmation are covered by regression tests. Check the standalone helper’s Back behavior, keyboard insets and dashboard review cards on a phone.

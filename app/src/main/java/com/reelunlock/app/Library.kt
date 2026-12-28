@@ -28,6 +28,9 @@ data class Request(
     val stage: Stage = Stage.NEW, val created: Long = System.currentTimeMillis(),
     val updated: Long = created, val completed: Long? = null, val preview: String = ""
 ) {
+    fun needsAttention() = stage == Stage.ACTION_REQUIRED || stage == Stage.FAILED ||
+        (stage == Stage.WAITING_FOR_DM && preview.isNotBlank())
+
     fun atStage(next: Stage, now: Long = System.currentTimeMillis()) = copy(stage = next,
         updated = now, completed = if (next == Stage.RESOURCE_SAVED) completed ?: now else completed)
 }
@@ -44,6 +47,13 @@ interface Requests {
     @Query("UPDATE Request SET preview=''") suspend fun clearMessages()
     @Query("SELECT * FROM Request WHERE creator=:sender COLLATE NOCASE AND stage='WAITING_FOR_DM' LIMIT 2")
     suspend fun pending(sender: String): List<Request>
+    @Query("UPDATE Request SET preview='' WHERE id=:id AND preview=:seen")
+    suspend fun dismiss(id: Long, seen: String)
+    @Transaction
+    suspend fun suggestForSender(sender: String, preview: String) {
+        val match = pending(sender).singleOrNull() ?: return
+        suggest(match.id, preview)
+    }
     @Query("UPDATE Request SET preview=:preview WHERE id=:id AND stage='WAITING_FOR_DM'")
     suspend fun suggest(id: Long, preview: String)
 }
@@ -61,9 +71,10 @@ abstract class Library : RoomDatabase() {
 }
 
 object Helpers {
-    private val instruction = Regex("""(?iu)\b(?:comment|drop|type|write)\b[\s\p{So}\p{Sk}\p{M}:,👇-]*(?:the\s+word\s+)?(?:["“'‘]([\p{L}\p{N}_ -]{1,64})["”'’]|([\p{L}\p{N}_-]{1,40}))""")
+    private val instruction = Regex("""(?iu)\b(?:comment|drop|type|write)\b[\s\p{So}!?*\p{Sk}\p{M}:,👇-]*(?:the\s+word\s+)?(?:["“'‘]([\p{L}\p{N}_ -]{1,64})["”'’]|([\p{L}\p{N}_-]{1,40}))""")
     private val noise = setOf("a","an","the","your","below","here","this","to","it","on","and","in","section","something")
-    fun keywords(text: String) = instruction.findAll(text.take(12000)).map {
+    private val links = Regex("""(?i)https?://\S+""")
+    fun keywords(text: String) = instruction.findAll(links.replace(text.take(12000), " ")).map {
         it.groupValues[1].ifBlank { it.groupValues[2] }.trim()
     }.filter { it.isNotBlank() && it.lowercase() !in noise }.distinctBy { it.lowercase() }.take(12).toList()
     fun https(value: String): Boolean = runCatching {
@@ -80,7 +91,9 @@ class Repository(private val db: Library) {
     suspend fun saveEdits(edits: Request): Boolean = db.withTransaction {
         val dao = db.requests()
         val current = dao.byId(edits.id) ?: return@withTransaction false
-        dao.update(edits.copy(preview = current.preview))
+        val keep = current.creator.equals(edits.creator, true) &&
+            (edits.stage == Stage.DM_RECEIVED || (edits.stage == Stage.WAITING_FOR_DM && current.stage == edits.stage))
+        dao.update(edits.copy(preview = if (keep) current.preview else ""))
         true
     }
 

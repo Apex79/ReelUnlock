@@ -4,7 +4,7 @@
     <application android:label="ReelUnlock" android:icon="@drawable/reelunlock"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@style/Theme.ReelUnlock">
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:windowSoftInputMode="adjustResize" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

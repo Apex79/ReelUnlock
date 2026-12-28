@@ -1,5 +1,6 @@
 package com.reelunlock.app
 
+import android.content.Intent
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
@@ -31,6 +32,41 @@ class BetaTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30])
 class LibraryTest {
+    @Test fun androidShareInput() {
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, "Comment! ‘Data Science’ https://instagram.com/reel/comment/?type=foo")
+        val text = intent.sharedInstagramText()
+        assertEquals(listOf("Data Science"), Helpers.keywords(text))
+        assertEquals("https://www.instagram.com/reel/comment/", InstagramUrl.fromText(text))
+        assertEquals("", intent.setType("image/png").sharedInstagramText())
+        intent.action = Intent.ACTION_VIEW
+        assertEquals("", intent.setType("text/plain").sharedInstagramText())
+    }
+
+    @Test fun notificationReview() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), Library::class.java).build()
+        try {
+            val dao = db.requests()
+            val repo = Repository(db)
+            val a = repo.capture("https://instagram.com/p/abc/")!!.copy(creator = "coach", stage = Stage.WAITING_FOR_DM)
+            val b = a.copy(id = 0, reel = "https://www.instagram.com/p/xyz/")
+            dao.update(a)
+            dao.add(b)
+            dao.suggestForSender("Coach", "Ambiguous")
+            assertEquals("", dao.find(a.reel).preview)
+            dao.delete(dao.find(b.reel))
+            dao.suggestForSender("Coach", "First")
+            dao.suggestForSender("Coach", "Second")
+            dao.dismiss(a.id, "First")
+            assertTrue(dao.find(a.reel).needsAttention())
+            repo.saveEdits(a.atStage(Stage.DM_RECEIVED))
+            assertEquals("Second", dao.find(a.reel).preview)
+            assertFalse(dao.find(a.reel).needsAttention())
+            repo.saveEdits(a.copy(creator = "other"))
+            assertEquals("", dao.find(a.reel).preview)
+        } finally { db.close() }
+    }
+
     @Test fun shareEditFindAndDelete() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), Library::class.java).build()
         try {
