@@ -17,10 +17,39 @@ internal object InstagramUrl {
         }
     }
 
-    fun allowsNavigation(url: String): Boolean = parse(url) != null
+    fun allowsNavigation(url: String, mainFrame: Boolean = true): Boolean {
+        val uri = secureWebUri(url) ?: return false
+        // Embedded HTTPS frames may use other hosts. Top-level content must stay on Instagram.
+        return !mainFrame || uri.host.lowercase() in hosts
+    }
 
-    private fun parse(url: String): URI? = runCatching { URI(url) }.getOrNull()?.takeIf {
-        it.scheme.equals("https", ignoreCase = true) && it.host?.lowercase() in hosts &&
-            it.rawUserInfo == null && it.port in listOf(-1, 443)
+    fun diagnosticRoute(url: String): String {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return "[unparseable route]"
+        val scheme = uri.scheme?.lowercase()?.takeIf {
+            it in setOf("https", "http", "intent", "instagram", "about", "data", "javascript", "blob", "file")
+        } ?: "[other scheme]"
+        val host = uri.host?.lowercase() ?: "[no host]"
+        val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
+        // Only route names are retained. Profile names, Reel IDs and auth challenge IDs are omitted.
+        val route = when (segments.firstOrNull()) {
+            null -> "/"
+            "accounts" -> when (segments.getOrNull(1)) {
+                "login" -> "/accounts/login"
+                "onetap" -> "/accounts/onetap"
+                else -> "/accounts/[redacted]"
+            }
+            "challenge", "checkpoint", "reel", "reels", "p", "oauth", "oauth2", "web" ->
+                "/${segments.first()}/[redacted]"
+            else -> "/[redacted]"
+        }
+        return "$scheme://$host$route"
+    }
+
+    private fun parse(url: String): URI? =
+        secureWebUri(url)?.takeIf { it.host.lowercase() in hosts }
+
+    private fun secureWebUri(url: String): URI? = runCatching { URI(url) }.getOrNull()?.takeIf {
+        it.scheme.equals("https", ignoreCase = true) && it.host != null &&
+            it.rawUserInfo == null && (it.port == -1 || it.port == 443)
     }
 }

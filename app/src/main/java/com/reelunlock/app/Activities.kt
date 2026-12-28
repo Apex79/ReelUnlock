@@ -1,8 +1,6 @@
 package com.reelunlock.app
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -104,9 +102,7 @@ class ReelActivity : ComponentActivity() {
             ReelTheme {
                 val sheet = rememberModalBottomSheetState()
                 val scope = rememberCoroutineScope()
-                var browserError by remember { mutableStateOf(false) }
                 var testWeb by rememberSaveable { mutableStateOf(false) }
-                var showBrowserOptions by rememberSaveable { mutableStateOf(false) }
                 ModalBottomSheet(
                     onDismissRequest = { finish() },
                     sheetState = sheet
@@ -140,40 +136,12 @@ class ReelActivity : ComponentActivity() {
                             url == null -> Text("Share an HTTPS Instagram Reel or post link.", Modifier.padding(20.dp))
                             else -> {
                                 Text("Separate Instagram web session", Modifier.padding(horizontal = 16.dp))
-                                TextButton(onClick = { showBrowserOptions = true }) {
-                                    Text("Blank page or sign-in trouble?")
-                                }
                                 InstagramWebView(url, Modifier.fillMaxWidth().weight(1f))
                             }
                         }
                     }
                 }
-                if (showBrowserOptions && url != null) {
-                    AlertDialog(
-                        onDismissRequest = { showBrowserOptions = false },
-                        title = { Text("Open Instagram in a browser") },
-                        text = {
-                            Text(if (browserError) "Android could not find a browser. Install or enable one and try again."
-                                else "Update Android System WebView or Chrome and retry the popup. You can also leave the popup and use a browser. The browser uses its own cookies and may already be signed in. Choose a dedicated browser or profile for your secondary account.")
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                    selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
-                                }
-                                try {
-                                    startActivity(Intent.createChooser(browserIntent, "Choose a browser"))
-                                    showBrowserOptions = false
-                                } catch (_: ActivityNotFoundException) {
-                                    browserError = true
-                                }
-                            }) { Text("Choose browser") }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showBrowserOptions = false }) { Text("Stay in popup") }
-                        }
-                    )
-                }
+
             }
         }
     }

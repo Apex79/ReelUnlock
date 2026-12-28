@@ -1,6 +1,7 @@
 package com.reelunlock.app
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
@@ -12,8 +13,12 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -29,6 +34,15 @@ internal fun InstagramWebView(url: String?, modifier: Modifier) {
         var loading by remember { mutableStateOf(true) }
         var failure by remember { mutableStateOf<String?>(null) }
         var rendererGone by remember { mutableStateOf(false) }
+        var navigationNotice by remember { mutableStateOf<String?>(null) }
+        var showRoutes by remember { mutableStateOf(false) }
+        var usedIntentFallback by remember { mutableStateOf(false) }
+        val routes = remember { mutableStateListOf<String>() }
+        fun record(message: String) {
+            if (routes.size == 12) routes.removeAt(0)
+            routes.add(message)
+            Log.i("ReelUnlockWebView", message)
+        }
         var navigation by remember { mutableIntStateOf(0) }
         val provider = remember {
             WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" }
@@ -57,8 +71,23 @@ internal fun InstagramWebView(url: String?, modifier: Modifier) {
                 Text(message, Modifier.padding(horizontal = 16.dp))
                 Text(provider, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(onClick = { attempt++ }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text("Retry page")
+            navigationNotice?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                TextButton(onClick = { attempt++ }) { Text("Retry page") }
+                TextButton(onClick = { showRoutes = true }) { Text("Navigation details") }
+            }
+            if (showRoutes) {
+                AlertDialog(
+                    onDismissRequest = { showRoutes = false },
+                    title = { Text("WebView navigation") },
+                    text = {
+                        SelectionContainer {
+                            Text((listOf(provider) + routes.toList()).joinToString("\n"),
+                                Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()))
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showRoutes = false }) { Text("Done") } }
+                )
             }
             if (!rendererGone && failure == null) {
                 AndroidView(
@@ -70,23 +99,52 @@ internal fun InstagramWebView(url: String?, modifier: Modifier) {
                             settings.domStorageEnabled = url != null
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
+                            settings.setSupportMultipleWindows(false)
+                            settings.javaScriptCanOpenWindowsAutomatically = false
+                            // User-initiated target=_blank navigation stays in this WebView.
+                            webChromeClient = WebChromeClient()
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    val blocked = !InstagramUrl.allowsNavigation(request.url.toString())
-                                    if (blocked && request.isForMainFrame) {
-                                        fail("Instagram requested navigation outside the supported web session.")
+                                    val destination = request.url.toString()
+                                    val mainFrame = request.isForMainFrame
+                                    val blocked = !InstagramUrl.allowsNavigation(destination, mainFrame)
+                                    record("override main=$mainFrame blocked=$blocked redirect=${request.isRedirect} ${InstagramUrl.diagnosticRoute(destination)}")
+                                    if (!blocked) return false
+                                    if (!mainFrame) return true
+
+                                    // An Android intent can advertise a web URL. Use only that explicit
+                                    // destination, after validation. Never launch the parsed intent.
+                                    val fallback = if (!usedIntentFallback &&
+                                        request.url.scheme.equals("intent", ignoreCase = true) &&
+                                        view.url?.let { InstagramUrl.allowsNavigation(it) } == true
+                                    ) runCatching {
+                                        Intent.parseUri(destination, Intent.URI_INTENT_SCHEME)
+                                            .getStringExtra("browser_fallback_url")
+                                    }.getOrNull()?.takeIf { InstagramUrl.allowsNavigation(it) }
+                                    else null
+
+                                    if (fallback != null) {
+                                        usedIntentFallback = true
+                                        record("intent fallback main=true blocked=false ${InstagramUrl.diagnosticRoute(fallback)}")
+                                        view.loadUrl(fallback)
+                                    } else {
+                                        navigationNotice = "This link cannot open inside the Instagram session. See Navigation details."
                                     }
-                                    return blocked
+                                    return true
                                 }
 
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                    navigation++
-                                    loading = failure == null
-                                    if (url != "about:blank" && !InstagramUrl.allowsNavigation(url)) {
+                                    val blocked = url != "about:blank" && !InstagramUrl.allowsNavigation(url)
+                                    record("start main=true blocked=$blocked ${InstagramUrl.diagnosticRoute(url)}")
+                                    if (blocked) {
                                         view.stopLoading()
                                         fail("The page is outside the supported Instagram website.")
+                                        return
                                     }
+                                    navigationNotice = null
+                                    navigation++
+                                    loading = failure == null
                                 }
 
                                 override fun onPageCommitVisible(view: WebView, url: String) {

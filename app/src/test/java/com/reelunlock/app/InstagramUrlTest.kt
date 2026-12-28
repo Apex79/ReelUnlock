@@ -25,4 +25,23 @@ class InstagramUrlTest {
         assertFalse(InstagramUrl.allowsNavigation("intent://instagram.com/"))
         assertFalse(InstagramUrl.allowsNavigation("https://lookalike.example/accounts/login/"))
     }
+
+    @Test fun permitsSecureFramesWithoutAllowingTheirHostsAsTopLevelPages() {
+        val frame = "https://frame.example/widget"
+        assertTrue(InstagramUrl.allowsNavigation(frame, mainFrame = false))
+        assertFalse(InstagramUrl.allowsNavigation(frame))
+        assertFalse(InstagramUrl.allowsNavigation("http://frame.example/widget", mainFrame = false))
+        assertFalse(InstagramUrl.allowsNavigation("instagram://media", mainFrame = false))
+    }
+
+    @Test fun redactsPrivateNavigationComponents() {
+        assertEquals("https://www.instagram.com/accounts/login",
+            InstagramUrl.diagnosticRoute("https://user:pass@www.instagram.com/accounts/login/?token=secret#fragment"))
+        assertEquals("https://www.instagram.com/challenge/[redacted]",
+            InstagramUrl.diagnosticRoute("https://www.instagram.com/challenge/session-id/"))
+        assertEquals("https://www.instagram.com/[redacted]",
+            InstagramUrl.diagnosticRoute("https://www.instagram.com/private_username/"))
+        assertEquals("intent://instagram.com/reel/[redacted]",
+            InstagramUrl.diagnosticRoute("intent://instagram.com/reel/id#Intent;S.browser_fallback_url=secret;end"))
+    }
 }
