@@ -1,0 +1,25 @@
+name: Publish a debug-signed beta
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/android-build.yml
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: ReelUnlock-debug
+          path: apk
+      - name: Publish tested APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "beta-debug-${GITHUB_RUN_ID}" apk/app-debug.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "ReelUnlock beta (debug signed) — build ${GITHUB_RUN_NUMBER}" --notes "Manually published test build. A different debug certificate may require exporting data and reinstalling."

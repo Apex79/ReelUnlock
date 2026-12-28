@@ -50,6 +50,12 @@ class LibraryTest {
             assertEquals(42L, edited.atStage(Stage.RESOURCE_SAVED,42).completed)
             dao.clearMessages()
             assertEquals("",dao.find(first.reel).preview)
+            val item = """{"reel":"https://www.instagram.com/reel/backup/","title":"Saved","status":"RESOURCE_SAVED","created":1,"updated":2}"""
+            assertEquals(1, db.restore("[$item]".byteInputStream()))
+            assertEquals(0, db.restore("[$item]".byteInputStream()))
+            val invalid = item.replace("https://www.instagram.com/reel/backup/", "file:///unknown")
+            assertTrue(runCatching { db.restore("[$invalid]".byteInputStream()) }.isFailure)
+            dao.delete(dao.find("https://www.instagram.com/reel/backup/"))
             dao.delete(edited)
             assertTrue(dao.observe().first().isEmpty())
         } finally { db.close() }

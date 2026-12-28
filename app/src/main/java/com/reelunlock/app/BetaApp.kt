@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -105,6 +107,7 @@ internal fun Context.copyText(label: String, text: String) {
                         Field("Paste a Reel or post link", link) { link = it; error = "" }
                         Button({ scope.launch {
                             val row = model.repo.capture(link)
+                            activity.settings.edit { it[validationKey] = if (row == null) "Invalid pasted link" else "Valid pasted link" }
                             if (row == null) error = "Enter a valid Instagram Reel or post URL."
                             else { link = ""; nav.navigate("request/${row.id}") }
                         } }) { Text("Add request") }
@@ -123,17 +126,22 @@ internal fun Context.copyText(label: String, text: String) {
                     var status by rememberSaveable { mutableStateOf("All") }
                     var newest by rememberSaveable { mutableStateOf(true) }
                     var stars by rememberSaveable { mutableStateOf(false) }
-                    Page("Resource library") {
-                        Field("Search title or creator", query) { query = it }
-                        Choice(status, listOf("All") + Stage.entries.map { it.name }) { status = it }
-                        Row {
-                            TextButton({newest = !newest}) { Text(if (newest) "Newest first" else "Oldest first") }
-                            FilterChip(stars, {stars = !stars}, label = { Text("Favorites") })
+                    val selected = Stage.entries.find { it.name == status }
+                    val results = rows.filter { Helpers.matches(it, query, selected) && (!stars || it.favorite) }
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Text("Resource library", style = MaterialTheme.typography.headlineMedium)
+                            Field("Search title or creator", query) { query = it }
+                            Choice(status, listOf("All") + Stage.entries.map { it.name }) { status = it }
+                            Row {
+                                TextButton({newest = !newest}) { Text(if (newest) "Newest first" else "Oldest first") }
+                                FilterChip(stars, {stars = !stars}, label = { Text("Favorites") })
+                            }
                         }
-                        val results = rows.filter { Helpers.matches(it, query, Stage.entries.find { s -> s.name == status }) && (!stars || it.favorite) }
-                        if (results.isEmpty()) Text("No matching requests")
-                        (if (newest) results else results.asReversed()).forEach {
-                            RowCard(it) { nav.navigate("request/${it.id}") }
+                        if (results.isEmpty()) item { Text("No matching requests") }
+                        items(if (newest) results else results.asReversed(), key = { it.id }) { row ->
+                            RowCard(row) { nav.navigate("request/${row.id}") }
                         }
                     }
                 }
@@ -147,10 +155,10 @@ internal fun Context.copyText(label: String, text: String) {
                     {nav.navigate("Setup")}, {nav.navigate("Diagnostics")}) }
                 composable("Diagnostics") {
                     Page("Diagnostics") {
-                        val info = "ReelUnlock 0.2.0-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nNotification access: ${activity.hasListener()}\nLast share validation: ${prefs?.get(shareKey) ?: "No record"}"
+                        val info = "ReelUnlock 0.2.0-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nNotification access: ${activity.hasListener()}\nLast share: ${prefs?.get(shareKey) ?: "No record"}\nLast URL validation: ${prefs?.get(validationKey) ?: "No record"}"
                         Text(info)
                         Button({activity.copyText("Diagnostics", info)}) { Text("Copy diagnostics") }
-                        TextButton({scope.launch { activity.settings.edit { it.remove(shareKey) } }}) { Text("Clear local diagnostics") }
+                        TextButton({scope.launch { activity.settings.edit { it.remove(shareKey); it.remove(validationKey) } }}) { Text("Clear local diagnostics") }
                         Text("Update your browser if tab sizing is unavailable. Check the Instagram profile inside the tab before commenting.")
                         TextButton({activity.startActivity(Intent(activity, DiagnosticActivity::class.java))}) { Text("Experimental local WebView test") }
                     }
@@ -190,6 +198,16 @@ internal fun Context.hasListener() = getSystemService(NotificationManager::class
             Toast.makeText(ctx, if (ok) "Export saved" else "Export failed", Toast.LENGTH_SHORT).show()
         }
     }
+    val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching {
+                requireNotNull(ctx.contentResolver.openInputStream(uri)).use { model.db.restore(it) }
+            } }
+            val summary = result.fold({ "Imported $it new requests. Existing requests were kept." },
+                { "Could not import this ReelUnlock backup." })
+            Toast.makeText(ctx, summary, Toast.LENGTH_LONG).show()
+        }
+    }
     Page("Settings") {
         Text(ctx.browserInfo().description)
         OutlinedButton(setup) { Text("Revisit account setup") }
@@ -202,6 +220,7 @@ internal fun Context.hasListener() = getSystemService(NotificationManager::class
         TextButton({grant.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}) { Text("Android notification access · ${if (allowed) "granted" else "off"}") }
         TextButton({scope.launch { model.dao.clearMessages() }}) { Text("Erase message previews") }
         OutlinedButton({export.launch("ReelUnlock-requests.json")}) { Text("Export requests without message previews") }
+        OutlinedButton({importBackup.launch(arrayOf("application/json", "text/plain"))}) { Text("Import missing requests") }
         TextButton({confirm = true}) { Text("Clear request history") }
         TextButton(diagnostics) { Text("Diagnostics and troubleshooting") }
         Text("ReelUnlock 0.2.0-beta · Independent Instagram companion. Your library is local. Clearing it leaves browser cookies in your browser.")

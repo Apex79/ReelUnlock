@@ -1,46 +1,31 @@
-# ReelUnlock
+# ReelUnlock Android beta
 
-ReelUnlock opens shared Instagram Reels and posts in a separate Android web session. It is an independent project for Android 10 and newer.
+Share an Instagram Reel or post to save a local request and open the creator’s page in a browser-powered tab. Track pending resources, copy comment keywords and keep the final links in a searchable library. Requires Android 10 or later.
 
-## Install from GitHub Actions
+## Install on a phone
 
-1. Open [Android build](https://github.com/Apex79/ReelUnlock/actions/workflows/android-build.yml) while signed in to GitHub.
-2. Select a successful run for the branch or pull request you want to test.
-3. Scroll to **Artifacts** and download **ReelUnlock-debug**.
-4. Extract the ZIP on your phone and tap **app-debug.apk**.
-5. If prompted, allow installation from the app opening the APK, then install. You can revoke that permission afterward.
+Sign in to GitHub, open **Actions → Android build**, select a successful PR #1 run, and download **ReelUnlock-debug** under **Artifacts**. Extract the ZIP and tap **app-debug.apk**. Android may ask you to allow installation from the app opening the APK. Each runner can use a fresh debug signing key. If Android reports a signing conflict, export your existing beta library before uninstalling and installing again. Import the JSON afterward in Settings.
 
-The artifact is debug-signed. A fresh CI runner can generate a different debug key, so successive APKs might require uninstalling before installation, which erases local app data. For stable updates, configure a dedicated signing key in GitHub Actions secrets later and retain the same application ID and signing certificate across releases. GitHub Actions artifact storage and runner minutes are subject to GitHub's applicable allowances.
+## Use the beta
 
-## Build
+1. Complete setup. Open Instagram in the browser tab and verify the intended secondary profile on Instagram itself. The tab shares browser cookies. Your main Instagram app has its own session. ReelUnlock cannot select a private Chrome profile or inspect whether you are signed in.
+2. Share a Reel or post, including caption text if available. The app normalizes the link and saves one record per post. Chrome with Custom Tabs support and a recognized version receives a resizable 78% height request. The browser, orientation and OEM control final presentation. For unrecognized providers the app offers a full-screen fallback with explicit consent. Cancel keeps the saved record.
+3. In the browser overflow menu, choose **ReelUnlock keyword helper**. Alternatively open the record from the dashboard. Paste instructions, enter a keyword, or select a screenshot for on-device Latin-script text recognition. Choose a candidate and **Save and copy keyword**. Press Android Back to return to the tab, paste into Instagram and submit manually. Closing the tab does not change the request status.
+4. Set the creator handle and mark the request **WAITING_FOR_DM** when appropriate. Optional message monitoring needs both the in-app switch and Android notification access. Only native Instagram message-category alerts with a single matching pending creator handle produce a local suggestion. Confirm the actual sender and account before marking the DM received. Hidden previews, different display names, grouped messages and browser-only DMs may yield no suggestion.
+5. Open the creator profile, inbox, or a manually saved exact thread. Complete interactive steps in Instagram. Paste the resource HTTPS URL, select **RESOURCE_SAVED** and save. Use Library to search, filter, sort and favorite records.
+6. Settings supports theme selection, diagnostics, erasing previews, clearing history and JSON export/import. Export omits message previews. Import validates the entire batch and adds missing URLs only. The exported file contains your notes and links. Choose a storage destination you trust. Deleting app data leaves browser cookies intact.
 
-Install JDK 17, Android SDK platform 35 and build-tools 35.0.0, then run:
+## One-pass phone checklist
 
-```shell
-./gradlew testDebugUnitTest lintDebug assembleDebug
-```
+- Complete setup, confirm the correct secondary profile, reopen the tab, and verify the native app still uses the main account.
+- Share a Reel and post from Instagram. Check height, resize, keyboard, playback, dismissal and return to the originating screen. Share the same Reel with different tracking parameters and verify one record. Try an invalid pasted URL.
+- Use the browser menu helper, caption detection, OCR and manual entry. Copy a keyword, return, manually follow/comment, and verify that closing the tab preserves the previous status.
+- Save a creator and waiting status. With optional monitoring enabled, compare matching, ambiguous and unrelated notifications. Check confirmation and clearing. Repeat with monitoring off.
+- Verify profile, inbox, saved thread, interactive DM buttons and opening a final resource. Confirm favorites, search, filters, persistence across restart and JSON round trip. Test theme changes and device rotation.
+- Try a device/browser without recognized partial-tab support. Decline the fallback and verify the saved request survives.
 
-The APK path is `app/build/outputs/apk/debug/app-debug.apk`.
+## Development
 
-## Test on a phone
+Use JDK 17 and Android SDK 35. Run `./gradlew testDebugUnitTest lintDebug assembleDebug`. APK output is `app/build/outputs/apk/debug/app-debug.apk`. CI uploads test/lint reports and the APK. GitHub-hosted runner and artifact allowances depend on the repository plan. Debug APKs are for testing. Stable in-place updates require a securely backed-up signing key with the same application ID and certificate for successive versions.
 
-- Open ReelUnlock and tap **Open Instagram sign-in**. Verify genuine Instagram login and any challenge or 2FA prompts.
-- Close the app and reopen it. Verify the web session persists and your main Instagram account is unchanged.
-- Share a Reel and a post from Instagram. Check that ReelUnlock appears in the chooser. Try pasting the same URLs in ReelUnlock. Try an invalid or lookalike URL and verify rejection.
-- Check loading, error/retry, expansion, swipe, Close, Back and keyboard behavior. Verify dismissal returns to the previous Instagram screen when launched from the share menu.
-- Verify the Reel plays. Use Instagram's interface to manually follow a creator and enter and submit a comment.
-- Open the native Instagram app and confirm it still uses your main account. Disconnect in ReelUnlock and verify that the web session requires sign-in again.
-
-## In-popup compatibility checks
-
-ReelUnlock uses its own WebView cookie store. It keeps Instagram-controlled sign-in, Reels, profiles and engagement in the sheet. Secure frames can render inside that page without granting their hosts permission to take over the sheet. Unknown top-level destinations remain blocked. If Instagram supplies an explicit allowlisted HTTPS web destination in an Android app link, ReelUnlock can open it in the same sheet without opening the intent. Instagram may still decline embedded authentication or require an unsupported route.
-
-1. Tap **Test popup and WebView → Show local WebView test**. Confirm the bundled page text renders.
-2. Share a public Reel into ReelUnlock while signed out. Confirm that the page loads and note what happens when you tap **Continue on web**.
-3. Use **Open Instagram sign-in**. Check Instagram-controlled login and any challenge or 2FA prompts. Close and reopen ReelUnlock and check whether the session survives.
-4. Share a Reel again. From within the sheet, play it, open the creator profile, then manually follow and comment using Instagram's own controls.
-5. If a step fails, tap **Navigation details** before retrying. Copy the last routes and WebView provider version. The report includes frame scope, block decisions, redirect flags where available, scheme, host and known route names. It omits query strings, fragments, account names in paths, Reel IDs and auth identifiers.
-
-The screenshots from the previous APK identify a blocked main-frame navigation. That APK omitted the destination, so the exact route needs a new phone trace. If Instagram shows an explicit embedded-browser restriction, record the site message alongside the trace.
-
-DM capture and conversation shortcuts are planned for Phase 3.
+The optional **Publish a debug-signed beta** workflow runs only on manual dispatch once available on the default branch. It reruns the same checks and attaches the tested APK to a GitHub prerelease.

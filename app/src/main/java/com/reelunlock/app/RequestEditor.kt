@@ -50,10 +50,11 @@ import java.util.Date
             return
         }
         scope.launch {
-            model.dao.update(row.copy(title = title.trim(), creator = handle, keyword = keyword.trim(), notes = notes,
+            val saved = model.repo.saveEdits(row.copy(title = title.trim(), creator = handle, keyword = keyword.trim(), notes = notes,
                 favorite = favorite, resource = resource.trim(), conversation = conversation.trim(),
                 candidates = (words + keyword.trim()).filter(String::isNotBlank).distinct().take(24).joinToString("\n"))
                 .atStage(Stage.valueOf(stage)))
+            if (!saved) return@launch
             Toast.makeText(activity, "Request saved", Toast.LENGTH_SHORT).show()
             after()
         }

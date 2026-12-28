@@ -14,6 +14,7 @@ val Context.settings by preferencesDataStore("beta")
 val setupKey = booleanPreferencesKey("onboarded")
 val monitorKey = booleanPreferencesKey("monitor")
 val themeKey = stringPreferencesKey("theme")
+val validationKey = stringPreferencesKey("validation")
 val shareKey = stringPreferencesKey("lastShare")
 
 enum class Stage { NEW, READY_TO_COMMENT, WAITING_FOR_DM, DM_RECEIVED, ACTION_REQUIRED, RESOURCE_SAVED, FAILED, ARCHIVED }
@@ -36,6 +37,7 @@ interface Requests {
     @Query("SELECT * FROM Request ORDER BY created DESC, id DESC") fun observe(): Flow<List<Request>>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(row: Request): Long
     @Query("SELECT * FROM Request WHERE reel=:url") suspend fun find(url: String): Request
+    @Query("SELECT * FROM Request WHERE id=:id") suspend fun byId(id: Long): Request?
     @Update suspend fun update(row: Request)
     @Delete suspend fun delete(row: Request)
     @Query("DELETE FROM Request") suspend fun clear()
@@ -75,6 +77,13 @@ object Helpers {
 }
 
 class Repository(private val db: Library) {
+    suspend fun saveEdits(edits: Request): Boolean = db.withTransaction {
+        val dao = db.requests()
+        val current = dao.byId(edits.id) ?: return@withTransaction false
+        dao.update(edits.copy(preview = current.preview))
+        true
+    }
+
     suspend fun capture(text: String): Request? {
         val url = InstagramUrl.fromText(text) ?: return null
         val words = Helpers.keywords(text)

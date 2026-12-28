@@ -5,6 +5,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -38,11 +39,28 @@ jobs:
       - name: Test, lint and build
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug > "$RUNNER_TEMP/gradle.log" 2>&1 || {
-            tail -150 "$RUNNER_TEMP/gradle.log"
-            while IFS= read -r line; do echo "::error::$line"; done < <(grep -E '(^e:|error:|FAILED|Exception|^> |^  >|^   >|Error:)' "$RUNNER_TEMP/gradle.log" | tail -25)
-            exit 1
-          }
+          for task in testDebugUnitTest lintDebug assembleDebug; do
+            ./gradlew --max-workers=2 "$task" > "$RUNNER_TEMP/gradle.log" 2>&1 || {
+              tail -120 "$RUNNER_TEMP/gradle.log"
+              python3 - <<'PYERROR'
+          import pathlib, os
+          lines = pathlib.Path(os.environ['RUNNER_TEMP'], 'gradle.log').read_text().splitlines()
+          errors = [line for line in lines if not line.startswith(('> Task', 'w:')) and line.strip()]
+          print('::error::' + '%0A'.join(line.replace('%','%25') for line in errors[-65:])[:10000])
+          PYERROR
+              exit 1
+            }
+          done
+      - name: Verify APK signature and test results
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          python3 - <<'PYTEST'
+          import glob, xml.etree.ElementTree as ET
+          suites = [ET.parse(f).getroot() for f in glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          count = sum(int(s.get('tests')) - int(s.get('skipped', 0)) for s in suites)
+          assert count > 0 and all(int(s.get('errors')) == int(s.get('failures')) == 0 for s in suites)
+          print(f'::notice::{count} unit tests executed and passed. APK signature verified.')
+          PYTEST
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v6
