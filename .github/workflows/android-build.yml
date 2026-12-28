@@ -25,7 +25,16 @@ jobs:
       - uses: gradle/actions/wrapper-validation@v4
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          sdk="${ANDROID_HOME:?GitHub runner must provide ANDROID_HOME}"
+          if [[ -f "$sdk/platforms/android-35/android.jar" && -x "$sdk/build-tools/35.0.0/aapt2" ]]; then
+            exit 0
+          fi
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - name: Test, lint and build
         run: |
           chmod +x gradlew
