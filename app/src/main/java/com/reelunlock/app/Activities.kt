@@ -1,6 +1,8 @@
 package com.reelunlock.app
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -9,13 +11,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
@@ -30,7 +34,7 @@ class MainActivity : ComponentActivity() {
                 var notice by rememberSaveable { mutableStateOf("") }
                 Scaffold { padding ->
                     Column(
-                        Modifier.padding(padding).padding(24.dp),
+                        Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         Text("ReelUnlock", style = MaterialTheme.typography.headlineLarge)
@@ -72,6 +76,10 @@ class MainActivity : ComponentActivity() {
                             )
                         }) { Text("Open link") }
                         Text("You can also choose ReelUnlock from Instagram’s Android share menu.")
+                        TextButton(onClick = {
+                            startActivity(Intent(this@MainActivity, ReelActivity::class.java)
+                                .setAction(ReelActivity.TEST_SHEET))
+                        }) { Text("Test popup and WebView") }
                     }
                 }
             }
@@ -91,42 +99,87 @@ class ReelActivity : ComponentActivity() {
             else -> null
         }
 
+        val diagnostics = intent.action == TEST_SHEET
         setContent {
             ReelTheme {
-                var expanded by rememberSaveable { mutableStateOf(false) }
-                val height = LocalConfiguration.current.screenHeightDp.dp
+                val sheet = rememberModalBottomSheetState()
+                val scope = rememberCoroutineScope()
+                var browserError by remember { mutableStateOf(false) }
+                var testWeb by rememberSaveable { mutableStateOf(false) }
+                var showBrowserOptions by rememberSaveable { mutableStateOf(false) }
                 ModalBottomSheet(
                     onDismissRequest = { finish() },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    sheetState = sheet
                 ) {
-                    Column(Modifier.fillMaxWidth().height(height * if (expanded) .92f else .74f)) {
+                    Column(Modifier.fillMaxWidth().fillMaxHeight(.96f)) {
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            TextButton(onClick = { expanded = !expanded }) {
-                                Text(if (expanded) "Reduce" else "Expand")
+                            val expanded = sheet.targetValue == SheetValue.Expanded
+                            TextButton(onClick = {
+                                scope.launch {
+                                    if (expanded && sheet.hasPartiallyExpandedState) sheet.partialExpand()
+                                    else sheet.expand()
+                                }
+                            }, enabled = sheet.hasPartiallyExpandedState) {
+                                Text(if (expanded) "Collapse" else "Expand")
                             }
                             TextButton(onClick = { finish() }) { Text("Close") }
                         }
-                        Text("Separate Instagram web session", Modifier.padding(horizontal = 20.dp))
-                        Text(
-                            "Instagram displays the current sign-in state.",
-                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        if (url == null) {
-                            Text("Share an HTTPS Instagram Reel or post link.", Modifier.padding(20.dp))
-                        } else {
-                            InstagramWebView(url, Modifier.fillMaxWidth().weight(1f))
+                        when {
+                            diagnostics -> {
+                                Text("Popup test", Modifier.padding(horizontal = 16.dp))
+                                TextButton(onClick = { testWeb = !testWeb }) {
+                                    Text(if (testWeb) "Show Compose test" else "Show local WebView test")
+                                }
+                                if (testWeb) InstagramWebView(null, Modifier.fillMaxWidth().weight(1f))
+                                else Text("Native Compose content. Try Expand, Collapse, drag and Close.",
+                                    Modifier.padding(16.dp))
+                            }
+                            url == null -> Text("Share an HTTPS Instagram Reel or post link.", Modifier.padding(20.dp))
+                            else -> {
+                                Text("Separate Instagram web session", Modifier.padding(horizontal = 16.dp))
+                                TextButton(onClick = { showBrowserOptions = true }) {
+                                    Text("Blank page or sign-in trouble?")
+                                }
+                                InstagramWebView(url, Modifier.fillMaxWidth().weight(1f))
+                            }
                         }
                     }
+                }
+                if (showBrowserOptions && url != null) {
+                    AlertDialog(
+                        onDismissRequest = { showBrowserOptions = false },
+                        title = { Text("Open Instagram in a browser") },
+                        text = {
+                            Text(if (browserError) "Android could not find a browser. Install or enable one and try again."
+                                else "Update Android System WebView or Chrome and retry the popup. You can also leave the popup and use a browser. The browser uses its own cookies and may already be signed in. Choose a dedicated browser or profile for your secondary account.")
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    selector = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+                                }
+                                try {
+                                    startActivity(Intent.createChooser(browserIntent, "Choose a browser"))
+                                    showBrowserOptions = false
+                                } catch (_: ActivityNotFoundException) {
+                                    browserError = true
+                                }
+                            }) { Text("Choose browser") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showBrowserOptions = false }) { Text("Stay in popup") }
+                        }
+                    )
                 }
             }
         }
     }
 
     companion object {
+        internal const val TEST_SHEET = "com.reelunlock.app.TEST_SHEET"
         internal const val OPEN_SESSION = "com.reelunlock.app.OPEN_SESSION"
     }
 }

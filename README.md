@@ -38,3 +38,12 @@ WebView isolates cookies from native Instagram. Instagram can restrict embedded 
 A dedicated browser profile may provide a separate web session if the browser supports profiles. Custom Tabs generally share the selected browser's cookie store. A work profile can isolate a native Instagram installation, subject to device support and setup. Each alternative needs device testing and changes how users return to the original Instagram screen.
 
 DM capture and conversation shortcuts are planned for Phase 3. Native Instagram notifications do not represent the separate WebView session.
+
+### Isolate a blank popup
+
+1. Tap **Test popup and WebView**. Verify the native text appears. Expand and Collapse should move the sheet between its near-full and half-height positions. Check drag, Back, and Close.
+2. Tap **Show local WebView test**. Verify the white test page and its text. This check uses bundled HTML and works without internet.
+3. Open Instagram sign-in. If the local page worked but Instagram goes blank, tap **Retry page** once. Record your Android version and any app-displayed HTTP or WebView code. An Instagram frame can commit successfully and still render a blank site.
+4. Update the active Android System WebView or Chrome provider if available. If embedded sign-in still fails, tap **Blank page or sign-in trouble?** and **Choose browser**. Use a dedicated browser for the secondary account if you need isolation from an existing browser login. Return manually to ReelUnlock or Instagram after using the browser.
+
+The browser handles its own login, cookies and Instagram redirects. ReelUnlock's **Disconnect web session** only clears the embedded session. The browser takes you out of the popup and will not transfer its login back into WebView.
