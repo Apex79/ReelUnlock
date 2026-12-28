@@ -1,0 +1,212 @@
+package com.reelunlock.app
+
+import android.app.Activity
+import android.app.NotificationManager
+import android.content.*
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.*
+import androidx.navigation.compose.*
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal fun Context.copyText(label: String, text: String) {
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+@Composable internal fun Field(label: String, value: String, change: (String) -> Unit) {
+    OutlinedTextField(value, change, Modifier.fillMaxWidth(), label = { Text(label) })
+}
+
+@Composable internal fun Choice(label: String, options: List<String>, choose: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text(label) }
+        DropdownMenu(open, { open = false }) {
+            options.forEach { DropdownMenuItem(text = { Text(it.replace('_',' ')) }, onClick = { choose(it); open = false }) }
+        }
+    }
+}
+
+@Composable private fun RowCard(row: Request, select: () -> Unit) {
+    ElevatedCard(onClick = select, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(row.title.ifBlank { row.reel.substringAfter("instagram.com/").trimEnd('/') },
+                style = MaterialTheme.typography.titleMedium)
+            Text(listOf(row.creator.takeIf(String::isNotBlank)?.let { "@$it" },
+                row.stage.name.replace('_',' '), if (row.favorite) "★" else null).filterNotNull().joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable fun BetaApp(model: LibraryModel, initialRequest: Long) {
+    val activity = LocalContext.current as Activity
+    val prefs by activity.settings.data.collectAsState(initial = null)
+    val rows by model.rows.collectAsState()
+    val scope = rememberCoroutineScope()
+    val nav = rememberNavController()
+    val dark = when (prefs?.get(themeKey)) { "Light" -> false; "Dark" -> true; else -> isSystemInDarkTheme() }
+    val colors = if (dark) darkColorScheme(primary = Color(0xFFC9BAFF)) else lightColorScheme(primary = Color(0xFF573CAE))
+    MaterialTheme(colorScheme = colors) {
+        if (prefs == null) { LinearProgressIndicator(); return@MaterialTheme }
+        val start = remember { if (initialRequest > 0) "request/$initialRequest" else if (prefs?.get(setupKey) == true) "Home" else "Setup" }
+        // A concrete entry route can also be opened by the browser menu.
+        val first = if (start.startsWith("request/")) "Home" else start
+        LaunchedEffect(Unit) { if (initialRequest > 0) nav.navigate("request/$initialRequest") }
+        val entry by nav.currentBackStackEntryAsState()
+        val current = entry?.destination?.route
+        Scaffold(bottomBar = {
+            if (current in listOf("Home","Library","Settings")) NavigationBar {
+                listOf("Home" to "⌂","Library" to "▤","Settings" to "⚙").forEach { (name, icon) ->
+                    NavigationBarItem(current == name, {
+                        nav.navigate(name) { popUpTo("Home"); launchSingleTop = true }
+                    }, icon = { Text(icon) }, label = { Text(name) })
+                }
+            }
+        }) { pad ->
+            NavHost(nav, startDestination = first, modifier = Modifier.padding(pad)) {
+                composable("Setup") {
+                    var step by rememberSaveable { mutableIntStateOf(0) }
+                    Page(listOf("Welcome to ReelUnlock","Choose your Instagram account","Browser compatibility","Message suggestions")[step]) {
+                        Text(listOf("Save a shared Reel, keep its comment keyword and collect the resource in your library.",
+                            "Instagram in a browser tab shares your browser cookies. Open Instagram and check your profile before following or commenting. Your native Instagram app can keep its main account. ReelUnlock cannot create a separate browser profile.",
+                            activity.browserInfo().description + ". Height and return behavior depend on the browser and device.",
+                            "Optional notification access can suggest messages for pending requests. You can enable it later in Settings.")[step])
+                        if (step == 1) Button({ activity.openTab(InstagramUrl.login) }) { Text("Open Instagram sign-in") }
+                        Button({ if (step < 3) step++ else scope.launch {
+                            activity.settings.edit { it[setupKey] = true }
+                            nav.navigate("Home") { popUpTo("Setup") { inclusive = true }; launchSingleTop = true }
+                        } }) { Text(if (step == 3) "Finish setup" else "Continue") }
+                        if (step > 0) TextButton({step--}) { Text("Previous") }
+                    }
+                }
+                composable("Home") {
+                    var link by rememberSaveable { mutableStateOf("") }
+                    var error by remember { mutableStateOf("") }
+                    Page("ReelUnlock") {
+                        val pending = rows.filter { it.stage !in listOf(Stage.RESOURCE_SAVED, Stage.ARCHIVED) }
+                        Text("${rows.size} requests   ·   ${pending.size} pending   ·   ${rows.count { it.stage == Stage.RESOURCE_SAVED }} saved")
+                        Text("${rows.count { it.stage in listOf(Stage.ACTION_REQUIRED, Stage.FAILED) || it.preview.isNotEmpty() }} need attention")
+                        Text(activity.browserInfo().description, style = MaterialTheme.typography.labelMedium)
+                        Field("Paste a Reel or post link", link) { link = it; error = "" }
+                        Button({ scope.launch {
+                            val row = model.repo.capture(link)
+                            if (row == null) error = "Enter a valid Instagram Reel or post URL."
+                            else { link = ""; nav.navigate("request/${row.id}") }
+                        } }) { Text("Add request") }
+                        if (error.isNotEmpty()) Text(error)
+                        listOf("Recently added" to rows.take(3), "Pending" to pending.take(3),
+                            "Recently collected" to rows.filter { it.stage == Stage.RESOURCE_SAVED }.sortedByDescending { it.completed }.take(3))
+                            .forEach { (label, items) ->
+                                Text(label, style = MaterialTheme.typography.titleMedium)
+                                if (items.isEmpty()) Text("Nothing here yet", style = MaterialTheme.typography.bodySmall)
+                                items.forEach { RowCard(it) { nav.navigate("request/${it.id}") } }
+                            }
+                    }
+                }
+                composable("Library") {
+                    var query by rememberSaveable { mutableStateOf("") }
+                    var status by rememberSaveable { mutableStateOf("All") }
+                    var newest by rememberSaveable { mutableStateOf(true) }
+                    var stars by rememberSaveable { mutableStateOf(false) }
+                    Page("Resource library") {
+                        Field("Search title or creator", query) { query = it }
+                        Choice(status, listOf("All") + Stage.entries.map { it.name }) { status = it }
+                        Row {
+                            TextButton({newest = !newest}) { Text(if (newest) "Newest first" else "Oldest first") }
+                            FilterChip(stars, {stars = !stars}, label = { Text("Favorites") })
+                        }
+                        val results = rows.filter { Helpers.matches(it, query, Stage.entries.find { s -> s.name == status }) && (!stars || it.favorite) }
+                        if (results.isEmpty()) Text("No matching requests")
+                        (if (newest) results else results.asReversed()).forEach {
+                            RowCard(it) { nav.navigate("request/${it.id}") }
+                        }
+                    }
+                }
+                composable("request/{id}") { back ->
+                    val id = back.arguments?.getString("id")?.toLongOrNull()
+                    rows.find { it.id == id }?.let { row ->
+                        RequestEditor(row, model, rows) { nav.popBackStack() }
+                    } ?: Page("Request unavailable") { TextButton({nav.popBackStack()}) { Text("Back") } }
+                }
+                composable("Settings") { PreferencesPage(model, prefs ?: emptyPreferences(), rows,
+                    {nav.navigate("Setup")}, {nav.navigate("Diagnostics")}) }
+                composable("Diagnostics") {
+                    Page("Diagnostics") {
+                        val info = "ReelUnlock 0.2.0-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nNotification access: ${activity.hasListener()}\nLast share validation: ${prefs?.get(shareKey) ?: "No record"}"
+                        Text(info)
+                        Button({activity.copyText("Diagnostics", info)}) { Text("Copy diagnostics") }
+                        TextButton({scope.launch { activity.settings.edit { it.remove(shareKey) } }}) { Text("Clear local diagnostics") }
+                        Text("Update your browser if tab sizing is unavailable. Check the Instagram profile inside the tab before commenting.")
+                        TextButton({activity.startActivity(Intent(activity, DiagnosticActivity::class.java))}) { Text("Experimental local WebView test") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun Page(title: String, body: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        body()
+    }
+}
+
+internal fun Context.hasListener() = getSystemService(NotificationManager::class.java)
+    .isNotificationListenerAccessGranted(ComponentName(this, InstagramMessages::class.java))
+
+@Composable private fun PreferencesPage(model: LibraryModel, prefs: Preferences, rows: List<Request>,
+    setup: () -> Unit, diagnostics: () -> Unit) {
+    val ctx = LocalContext.current as Activity
+    val scope = rememberCoroutineScope()
+    var confirm by remember { mutableStateOf(false) }
+    var allowed by remember { mutableStateOf(ctx.hasListener()) }
+    val grant = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { allowed = ctx.hasListener() }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            val ok = withContext(Dispatchers.IO) { runCatching {
+                val array = JSONArray()
+                for (r in rows) array.put(JSONObject(mapOf("reel" to r.reel,"title" to r.title,"creator" to r.creator,
+                    "keyword" to r.keyword,"candidates" to r.candidates,"status" to r.stage.name,"notes" to r.notes,"resource" to r.resource,
+                    "conversation" to r.conversation,"favorite" to r.favorite,"created" to r.created,"updated" to r.updated,"completed" to r.completed)))
+                requireNotNull(ctx.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(array.toString(2)) }
+            }.isSuccess }
+            Toast.makeText(ctx, if (ok) "Export saved" else "Export failed", Toast.LENGTH_SHORT).show()
+        }
+    }
+    Page("Settings") {
+        Text(ctx.browserInfo().description)
+        OutlinedButton(setup) { Text("Revisit account setup") }
+        Choice("Theme · ${prefs[themeKey] ?: "System"}", listOf("System","Light","Dark")) { value ->
+            scope.launch { ctx.settings.edit { it[themeKey] = value } }
+        }
+        Text("Message suggestions", style = MaterialTheme.typography.titleMedium)
+        Text("With Android notification access, ReelUnlock checks native Instagram message alerts for one waiting request with a matching creator handle. Matching previews stay on this device for your review. Browser DMs may produce no alert.")
+        Row { Checkbox(prefs[monitorKey] == true, { enabled -> scope.launch { ctx.settings.edit { it[monitorKey] = enabled } } }); Text("Monitor matching alerts") }
+        TextButton({grant.launch(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}) { Text("Android notification access · ${if (allowed) "granted" else "off"}") }
+        TextButton({scope.launch { model.dao.clearMessages() }}) { Text("Erase message previews") }
+        OutlinedButton({export.launch("ReelUnlock-requests.json")}) { Text("Export requests without message previews") }
+        TextButton({confirm = true}) { Text("Clear request history") }
+        TextButton(diagnostics) { Text("Diagnostics and troubleshooting") }
+        Text("ReelUnlock 0.2.0-beta · Independent Instagram companion. Your library is local. Clearing it leaves browser cookies in your browser.")
+    }
+    if (confirm) AlertDialog(onDismissRequest = {confirm = false}, title = {Text("Delete all local requests?")},
+        confirmButton = {TextButton({scope.launch {model.dao.clear()}; confirm = false}) {Text("Delete all")}},
+        dismissButton = {TextButton({confirm = false}) {Text("Cancel")}})
+}

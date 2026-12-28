@@ -1,160 +1,46 @@
 package com.reelunlock.app
 
-import android.content.Intent
 import android.os.Bundle
-import android.webkit.CookieManager
-import android.webkit.WebStorage
-import android.webkit.WebView
+import android.content.Intent
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.lifecycleScope
+import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.launch
-import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private val model by viewModels<LibraryModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            ReelTheme {
-                var input by rememberSaveable { mutableStateOf("") }
-                var error by rememberSaveable { mutableStateOf(false) }
-                var clearing by remember { mutableStateOf(false) }
-                var notice by rememberSaveable { mutableStateOf("") }
-                Scaffold { padding ->
-                    Column(
-                        Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Text("ReelUnlock", style = MaterialTheme.typography.headlineLarge)
-                        Text("Open shared Instagram Reels in a separate web session.")
-                        Text("Sign in on Instagram’s website. You control all follows and comments. Android only needs internet access for this prototype.")
-                        Button(enabled = !clearing, onClick = {
-                            startActivity(Intent(this@MainActivity, ReelActivity::class.java)
-                                .setAction(ReelActivity.OPEN_SESSION))
-                        }) { Text("Open Instagram sign-in") }
-                        OutlinedButton(enabled = !clearing, onClick = {
-                            clearing = true
-                            CookieManager.getInstance().removeAllCookies {
-                                CookieManager.getInstance().flush()
-                                WebStorage.getInstance().deleteAllData()
-                                WebView(this@MainActivity).apply {
-                                    clearCache(true)
-                                    destroy()
-                                }
-                                notice = "Instagram web session cleared."
-                                clearing = false
-                            }
-                        }) { Text("Disconnect web session") }
-                        if (notice.isNotEmpty()) Text(notice)
-                        HorizontalDivider()
-                        OutlinedTextField(
-                            value = input, onValueChange = { input = it; error = false },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("Paste a Reel or post link") },
-                            isError = error, supportingText = {
-                                if (error) Text("Enter a valid HTTPS Instagram Reel or post link.")
-                            }
-                        )
-                        Button(enabled = !clearing, onClick = {
-                            val url = InstagramUrl.fromText(input)
-                            error = url == null
-                            if (url != null) startActivity(
-                                Intent(this@MainActivity, ReelActivity::class.java)
-                                    .setAction(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_TEXT, url)
-                            )
-                        }) { Text("Open link") }
-                        Text("You can also choose ReelUnlock from Instagram’s Android share menu.")
-                        TextButton(onClick = {
-                            startActivity(Intent(this@MainActivity, ReelActivity::class.java)
-                                .setAction(ReelActivity.TEST_SHEET))
-                        }) { Text("Test popup and WebView") }
-                    }
-                }
-            }
-        }
+        setContent { BetaApp(model, intent.getLongExtra("request", 0)) }
     }
 }
 
 class ReelActivity : ComponentActivity() {
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = when (intent.action) {
-            OPEN_SESSION -> InstagramUrl.login
-            Intent.ACTION_SEND -> if (intent.type == "text/plain") {
-                InstagramUrl.fromText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
-            } else null
-            else -> null
+        val shared = if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain")
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.take(16000)?.toString().orEmpty() else ""
+        lifecycleScope.launch {
+            val row = Repository(Library.get(this@ReelActivity)).capture(shared)
+            settings.edit { it[shareKey] = if (row == null) "Invalid link" else "Valid link saved or reused" }
+            if (row == null) {
+                Toast.makeText(this@ReelActivity, "Share an HTTPS Instagram Reel or post.", Toast.LENGTH_LONG).show()
+                finish()
+            } else openTab(row.reel, row.id) { finish() }
         }
-
-        val diagnostics = intent.action == TEST_SHEET
-        setContent {
-            ReelTheme {
-                val sheet = rememberModalBottomSheetState()
-                val scope = rememberCoroutineScope()
-                var testWeb by rememberSaveable { mutableStateOf(false) }
-                ModalBottomSheet(
-                    onDismissRequest = { finish() },
-                    sheetState = sheet
-                ) {
-                    Column(Modifier.fillMaxWidth().fillMaxHeight(.96f)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            val expanded = sheet.targetValue == SheetValue.Expanded
-                            TextButton(onClick = {
-                                scope.launch {
-                                    if (expanded && sheet.hasPartiallyExpandedState) sheet.partialExpand()
-                                    else sheet.expand()
-                                }
-                            }, enabled = sheet.hasPartiallyExpandedState) {
-                                Text(if (expanded) "Collapse" else "Expand")
-                            }
-                            TextButton(onClick = { finish() }) { Text("Close") }
-                        }
-                        when {
-                            diagnostics -> {
-                                Text("Popup test", Modifier.padding(horizontal = 16.dp))
-                                TextButton(onClick = { testWeb = !testWeb }) {
-                                    Text(if (testWeb) "Show Compose test" else "Show local WebView test")
-                                }
-                                if (testWeb) InstagramWebView(null, Modifier.fillMaxWidth().weight(1f))
-                                else Text("Native Compose content. Try Expand, Collapse, drag and Close.",
-                                    Modifier.padding(16.dp))
-                            }
-                            url == null -> Text("Share an HTTPS Instagram Reel or post link.", Modifier.padding(20.dp))
-                            else -> {
-                                Text("Separate Instagram web session", Modifier.padding(horizontal = 16.dp))
-                                InstagramWebView(url, Modifier.fillMaxWidth().weight(1f))
-                            }
-                        }
-                    }
-                }
-
-            }
-        }
-    }
-
-    companion object {
-        internal const val TEST_SHEET = "com.reelunlock.app.TEST_SHEET"
-        internal const val OPEN_SESSION = "com.reelunlock.app.OPEN_SESSION"
     }
 }
 
-@Composable
-private fun ReelTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFFC8B9FF))
-    else lightColorScheme(primary = Color(0xFF5037AD))
-    MaterialTheme(colorScheme = colors, content = content)
+class DiagnosticActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { InstagramWebView(null, Modifier.fillMaxSize()) }
+    }
 }
