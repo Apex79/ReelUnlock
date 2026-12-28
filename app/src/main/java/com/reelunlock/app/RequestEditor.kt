@@ -10,7 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -20,7 +20,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable internal fun RequestEditor(row: Request, model: LibraryModel, rows: List<Request>, back: () -> Unit) {
-    val activity = LocalContext.current as Activity
+    val activity = requireNotNull(LocalActivity.current)
     val scope = rememberCoroutineScope()
     var title by rememberSaveable(row.id) { mutableStateOf(row.title) }
     var creator by rememberSaveable(row.id) { mutableStateOf(row.creator) }

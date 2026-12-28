@@ -17,7 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.*
 import androidx.navigation.compose.*
@@ -56,7 +56,7 @@ internal fun Context.copyText(label: String, text: String) {
 }
 
 @Composable fun BetaApp(model: LibraryModel, initialRequest: Long) {
-    val activity = LocalContext.current as Activity
+    val activity = requireNotNull(LocalActivity.current)
     val prefs by activity.settings.data.collectAsState(initial = null)
     val rows by model.rows.collectAsState()
     val scope = rememberCoroutineScope()
@@ -181,7 +181,7 @@ internal fun Context.hasListener() = getSystemService(NotificationManager::class
 
 @Composable private fun PreferencesPage(model: LibraryModel, prefs: Preferences, rows: List<Request>,
     setup: () -> Unit, diagnostics: () -> Unit) {
-    val ctx = LocalContext.current as Activity
+    val ctx = requireNotNull(LocalActivity.current)
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf(false) }
     var allowed by remember { mutableStateOf(ctx.hasListener()) }
