@@ -16,6 +16,7 @@ val monitorKey = booleanPreferencesKey("monitor")
 val themeKey = stringPreferencesKey("theme")
 val validationKey = stringPreferencesKey("validation")
 val shareKey = stringPreferencesKey("lastShare")
+val tabKey = stringPreferencesKey("lastTab")
 
 enum class Stage { NEW, READY_TO_COMMENT, WAITING_FOR_DM, DM_RECEIVED, ACTION_REQUIRED, RESOURCE_SAVED, FAILED, ARCHIVED }
 
@@ -88,6 +89,17 @@ object Helpers {
 }
 
 class Repository(private val db: Library) {
+    suspend fun quickSave(id: Long, keyword: String? = null, waiting: Boolean = false, handle: String? = null): Request? = db.withTransaction {
+        val dao = db.requests()
+        val row = dao.byId(id) ?: return@withTransaction null
+        val edited = row.copy(keyword = keyword?.trim() ?: row.keyword, creator = handle ?: row.creator,
+            preview = if (handle == null || handle.equals(row.creator, true)) row.preview else "",
+            updated = System.currentTimeMillis())
+        val result = if (waiting) edited.atStage(Stage.WAITING_FOR_DM) else edited
+        dao.update(result)
+        result
+    }
+
     suspend fun saveEdits(edits: Request): Boolean = db.withTransaction {
         val dao = db.requests()
         val current = dao.byId(edits.id) ?: return@withTransaction false

@@ -15,3 +15,7 @@ Browser providers control actual tab geometry and account state. Notification ac
 ## 0.2.1-beta regression coverage
 
 Android SEND action and MIME filtering, keyword detection outside shared links, ambiguous creator matches, preview replacement and confirmation are covered by regression tests. Check the standalone helper’s Back behavior, keyboard insets and dashboard review cards on a phone.
+
+## 0.3.0-beta
+
+The 0.2.1 phone test saw full-screen Chrome on Android 15 and no visible follow-up. The share entry now opens a native preparation sheet and keeps the caller alive for a separate return decision. Regression tests target SEND through the Compose activity, recreation, tab extras, fallback routing and Room changes. Real Chrome geometry, toolbar visibility, Instagram, OCR and return to the originating app still require a phone.

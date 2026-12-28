@@ -166,10 +166,10 @@ internal fun Context.copyText(label: String, text: String) {
                     {nav.navigate("Setup")}, {nav.navigate("Diagnostics")}) }
                 composable("Diagnostics") {
                     Page("Diagnostics") {
-                        val info = "ReelUnlock 0.2.1-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nProvider: ${activity.browserInfo().provider ?: "none"}\nNotification access: ${activity.hasListener()}\nLast share: ${prefs?.get(shareKey) ?: "No record"}\nLast URL validation: ${prefs?.get(validationKey) ?: "No record"}"
+                        val info = "ReelUnlock 0.3.0-beta · Android ${Build.VERSION.RELEASE}\n${activity.browserInfo().description}\nProvider: ${activity.browserInfo().provider ?: "none"}\nNotification access: ${activity.hasListener()}\nShare tab: ${prefs?.get(tabKey) ?: "No measurement"}\nLast share: ${prefs?.get(shareKey) ?: "No record"}\nLast URL validation: ${prefs?.get(validationKey) ?: "No record"}"
                         Text(info)
                         Button({activity.copyText("Diagnostics", info)}) { Text("Copy diagnostics") }
-                        TextButton({scope.launch { activity.settings.edit { it.remove(shareKey); it.remove(validationKey) } }}) { Text("Clear local diagnostics") }
+                        TextButton({scope.launch { activity.settings.edit { it.remove(shareKey); it.remove(tabKey); it.remove(validationKey) } }}) { Text("Clear local diagnostics") }
                         Text("Update your browser if tab sizing is unavailable. Check the Instagram profile inside the tab before commenting.")
                         TextButton({activity.startActivity(Intent(activity, DiagnosticActivity::class.java))}) { Text("Experimental local WebView test") }
                     }
@@ -234,7 +234,7 @@ internal fun Context.hasListener() = getSystemService(NotificationManager::class
         OutlinedButton({importBackup.launch(arrayOf("application/json", "text/plain"))}) { Text("Import missing requests") }
         TextButton({confirm = true}) { Text("Clear request history") }
         TextButton(diagnostics) { Text("Diagnostics and troubleshooting") }
-        Text("ReelUnlock 0.2.1-beta · Independent Instagram companion. Your library is local. Clearing it leaves browser cookies in your browser.")
+        Text("ReelUnlock 0.3.0-beta · Independent Instagram companion. Your library is local. Clearing it leaves browser cookies in your browser.")
     }
     if (confirm) AlertDialog(onDismissRequest = {confirm = false}, title = {Text("Delete all local requests?")},
         confirmButton = {TextButton({scope.launch {model.dao.clear()}; confirm = false}) {Text("Delete all")}},
